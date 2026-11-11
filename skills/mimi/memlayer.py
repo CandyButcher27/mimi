@@ -44,8 +44,11 @@ MIN_SESSIONS = 3
 def load(p: Path) -> tuple[str, str]:
     if not p.exists():
         return "", "\n"
-    with open(p, encoding="utf-8", newline="") as f:
-        raw = f.read()
+    try:
+        with open(p, encoding="utf-8", newline="") as f:
+            raw = f.read()
+    except UnicodeDecodeError:
+        raise SystemExit(f"error: {p} is not valid UTF-8, re-save it as UTF-8")
     return raw.replace("\r\n", "\n"), "\r\n" if "\r\n" in raw else "\n"
 
 
