@@ -90,8 +90,8 @@ Rewrite it entirely, keeping the header comment under `# State`. Do not append.
 - `Last updated:` today.
 - `## Last session (<today>)`, about 10 lines, rewritten every time:
   - `Branch:` the current branch.
-  - `Uncommitted:` the project files from `git status --short`, run now, or `none`. `mimi/` is git-ignored
-    by default, so it does not appear there.
+  - `Uncommitted:` the project files from `git status --short`, run now, or `none`. If `mimi/.gitignore` exists,
+    `mimi/` is git-ignored and does not appear there; if it is gone, `mimi/` is shared through git.
   - `Stopped at:` the task in one line: which steps are done and which step is next.
   - `Tried, failed:` approaches that were actually tried this session, or that the user said were
     tried, each with the reason. These are the only record of dead ends, so never drop one the user
@@ -123,6 +123,6 @@ Tell the user:
 - **Dropped:** each candidate left out, and why (derivable, narration, nothing checkable).
 - **Questions:** facts that need a source before they can be recorded.
 - **Check:** the final output of `check`.
-Do not commit unless the user asks. `mimi/` is git-ignored by default. If the user deleted
-`mimi/.gitignore` to share memory and asks for a commit, name the project facts in the message, never the
+Do not commit unless the user asks. Check whether `mimi/.gitignore` exists and report what you find: ignored,
+or shared through git. If it is gone and the user asks for a commit, name the project facts in the message, never the
 memory file names.
