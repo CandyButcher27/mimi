@@ -29,10 +29,14 @@ STALE_DAYS = 90
 VERIFIED = re.compile(r"Last verified:\s*(\S+)")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.S | re.M)
+FENCE_SPLIT = re.compile(rf"({FENCE.pattern})", re.S | re.M)
+BLOCK = re.compile(rf"{START}\n(.*?){END}", re.S)
+STATE_IMPORT = re.compile(r"^@(mimi/)?STATE\.md\s*$", re.M)
 INDEX_LINE = re.compile(r"^(- .*?→ `(mimi/memory/[^`]+\.md)`)(?: — (?:contains: .*|empty))?$", re.M)
 TOP_LINE = re.compile(r"^(- .*?→ `(mimi/ISSUES\.md|mimi/decisions\.md)`.*?)(?: — (?:contains: .*|empty))?$", re.M)
 HEADING = re.compile(r"^#{2,3} (.+)$", re.M)
 ISSUE = re.compile(r"^#{2,3} (ISS-.*)$", re.M)
+ISSUE_START = re.compile(r"^(?=#{1,2} |### ISS-)", re.M)
 HANDOFF = ("Branch:", "Uncommitted:", "Stopped at:", "Tried, failed:", "Resume with:")
 LAST_SESSION = re.compile(r"^## Last session[^\n]*\n(.*?)(?=^#{1,2} |\Z)", re.M | re.S)
 CONFLICT = re.compile(r"^(<{7}|>{7})( |$)", re.M)
@@ -79,6 +83,18 @@ def is_empty(text: str) -> bool:
     return not any(l.strip() and not l.startswith("# ") and not l.startswith("Last verified:") for l in body.splitlines())
 
 
+def imports_map(text: str) -> bool:
+    return any(f"@{MAP}" in block for block in BLOCK.findall(text))
+
+
+def with_import(text: str) -> str:
+    if START not in text:
+        return text.rstrip() + ("\n\n" if text.strip() else "") + POINTER
+    # a damaged block may hold lines the user wants, so the import goes in and nothing comes out
+    head, tail = text.split(START, 1)
+    return head + (POINTER.removesuffix(f"{END}\n") + tail.removeprefix("\n") if END in tail else POINTER + tail.removeprefix("\n"))
+
+
 def agent_files(root: Path) -> list[str]:
     # a file holding SKIP is a document that happens to share the name, such as a product's own AGENTS.md
     found = [n for n in AGENT_FILES if (root / n).exists() and SKIP not in read(root / n)]
@@ -114,9 +130,8 @@ def init(root: Path) -> list[str]:
         done.append(f"created {DIR}/.ignore (lets agent search tools see {DIR}/ although git ignores it)")
     for name in agent_files(root):
         text, eol = load(root / name)
-        if START not in text:
-            sep = "\n\n" if text.strip() else ""
-            save(root / name, text.rstrip() + sep + POINTER, eol)
+        if not imports_map(text):
+            save(root / name, with_import(text), eol)
             done.append(f"added the {MAP} import to {name}")
     index(root)
     return done
@@ -128,13 +143,15 @@ def indexed(root: Path, text: str) -> str:
         heads = HEADING.findall(body)
         if heads:
             return m[1] + f" — contains: {'; '.join(h.strip() for h in heads)}"
-        return m[1] + (" — empty" if is_empty(body) else "")
+        return m[1] + (" — empty" if is_empty(read(root / m[2])) else "")
 
     # ISSUES.md is append-only and found by grepping the symptom, so only decisions.md lists its headings
     def top(m: re.Match) -> str:
         return fill(m) if m[2] == DECISIONS else m[1] + (" — empty" if is_empty(read(root / m[2])) else "")
 
-    return TOP_LINE.sub(top, INDEX_LINE.sub(fill, text))
+    parts = FENCE_SPLIT.split(text)
+    parts[::2] = [TOP_LINE.sub(top, INDEX_LINE.sub(fill, part)) for part in parts[::2]]
+    return "".join(parts)
 
 
 def index(root: Path) -> bool | None:
@@ -156,13 +173,18 @@ def check(root: Path) -> list[str]:
             problems.append(f"{name}: missing, run init")
         elif (n := len(read(p).splitlines())) > cap:
             problems.append(f"{name}: {n} lines, cap {cap}")
+    problems += [f"{name}: missing, run init" for name in (ISSUES, DECISIONS) if not (root / name).exists()]
+    if (root / STATE).exists() and is_empty(read(root / STATE)):
+        problems.append(f"{STATE}: empty, so a session starts without the current state")
     for name in agent_files(root):
-        if START not in read(root / name):
+        if not imports_map(read(root / name)):
             problems.append(f"{name}: does not import {MAP}, so memory never loads; run init")
-    if (root / DIR / ".gitignore").exists() and read(root / DIR / ".ignore") != "!*\n":
+    if (root / DIR / ".gitignore").exists() and read(root / DIR / ".ignore").strip() != "!*":
         problems.append(f"{DIR}/.ignore: missing, so agent search tools cannot see {DIR}/; run init")
     mapped = read(root / MAP)
-    refs = {m[2] for m in INDEX_LINE.finditer(mapped)}
+    refs = {m[2] for m in INDEX_LINE.finditer(FENCE.sub("", mapped))}
+    if mapped and not STATE_IMPORT.search(mapped):
+        problems.append(f"{MAP}: does not import @STATE.md, so the current state never loads; add that line back")
     if (loaded := autoload(root)) > AUTOLOAD_CAP:
         problems.append(f"instruction file + {MAP} + {STATE}: {loaded:,} bytes load into every session, cap {AUTOLOAD_CAP:,}; merge memory files or shorten headings")
     if mapped and indexed(root, mapped) != mapped:
@@ -194,7 +216,7 @@ def check(root: Path) -> list[str]:
         if not (root / ref).exists():
             problems.append(f"{MAP}: points to {ref}, which does not exist")
     issues = FENCE.sub("", COMMENT.sub("", read(root / ISSUES)))
-    for entry in re.split(r"^(?=#{1,6} )", issues, flags=re.M):
+    for entry in ISSUE_START.split(issues):
         m = ISSUE.match(entry)
         if m and ("Symptom:" not in entry or "Cause:" not in entry):
             problems.append(f"{ISSUES}: '{m[1].strip()}' needs Symptom: and Cause:")
@@ -385,7 +407,7 @@ def selftest() -> None:
         assert check(root) == [f"{STATE}: contains git conflict markers"], check(root)
         (root / STATE).write_text("# State\n## Last session\nBranch: main\nStopped at: done\n\nLast updated: 2026-10-05\n", encoding="utf-8")
         assert check(root) == [f"{STATE}: Last session handoff lacks Uncommitted:, Tried, failed:, Resume with:; rewrite it with mimi-close"], check(root)
-        (root / STATE).write_text("# State\n", encoding="utf-8")
+        (root / STATE).write_text("# State\nGoal: x\n", encoding="utf-8")
         (root / "CLAUDE.md").write_text("# Mine\n", encoding="utf-8")
         assert check(root) == [f"CLAUDE.md: does not import {MAP}, so memory never loads; run init"], check(root)
         init(root)
