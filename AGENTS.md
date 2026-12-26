@@ -40,13 +40,15 @@ right file without searching.
 
 ```bash
 python memlayer.py init  [dir]   # create mimi/ and the instruction-file import; never overwrites
-python memlayer.py index [dir]   # refresh index lines in mimi/MIMI.md from the ## headings of memory files and decisions.md; idempotent
+python memlayer.py init --local  # the same, with the import in a git-ignored CLAUDE.local.md
+python memlayer.py profile       # create ~/.mimi/PROFILE.md, imported into each installed agent's global file
+python memlayer.py index [dir]   # list sub-projects, add the search rule, refresh index lines in mimi/MIMI.md from the ## headings of memory files and decisions.md; idempotent
 python memlayer.py check [dir]   # report rot, exit 1 if any
 python memlayer.py stats [dir]   # usage and token report from session logs, saved to mimi/logs/
 python memlayer.py selftest      # prints SELFTEST_OK
 ```
 
-`check` flags (all covered by `eval/stress/s1/test_memlayer_stress.py`):
+`check` flags (covered by `eval/stress/s1/test_memlayer_stress.py` and `tests/`):
 - `mimi/MIMI.md` over 100 lines, or `mimi/STATE.md` over 60
 - the largest instruction file + `mimi/MIMI.md` + `mimi/STATE.md` over 16 KB together, since all three load into every
   session
@@ -60,6 +62,7 @@ python memlayer.py selftest      # prints SELFTEST_OK
 - a `## ISS-` issue entry without `Symptom:` or `Cause:` (code blocks inside an entry are ignored)
 - a `## Last session` handoff in `mimi/STATE.md` missing any of `Branch:`, `Uncommitted:`, `Stopped at:`,
   `Tried, failed:` or `Resume with:`
+- a missing `mimi/ISSUES.md` or `mimi/decisions.md`, an empty `mimi/STATE.md`, or a map that lost `@STATE.md`
 - git conflict markers in any layer file
 
 The script keeps each file's own line endings, and only touches instruction files to add its one managed
@@ -87,6 +90,8 @@ as a traceback.
    - a bug → `mimi/ISSUES.md`
    - a choice → `mimi/decisions.md`
    - a correction → edited in place everywhere the old value appears
+   - a failed approach that could be tried again → `mimi/memory/<topic>.md`, so the next close cannot wipe it
+   - a habit the user stated for every project → `~/.mimi/PROFILE.md`, if it exists
    - an external fact, measurement or trap → `mimi/memory/<topic>.md`, under a heading named after the
      trap
 5. Runs `index` before writing the state.

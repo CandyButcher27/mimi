@@ -25,7 +25,9 @@ if it has code, commits or notes. Everything goes in `mimi/`: `init` creates the
 `mimi/.gitignore` so git ignores the folder, and adds one block that loads `mimi/MIMI.md` to each of
 `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` that exists, or to a new `CLAUDE.md` and `AGENTS.md` when none
 does, which covers Claude Code, Codex, OpenCode, Cursor and Copilot. Do not create any instruction file
-yourself. Finish with the skill's report and stop. Do not start other work in the same turn.
+yourself. If the project's rules keep personal agent tooling out of the repo, run `init --local` instead. If
+`~/.mimi/PROFILE.md` does not exist, offer `python "$ML" profile` in one line and run it only on a yes.
+Finish with the skill's report and stop. Do not start other work in the same turn.
 
 ## 2. `mimi/` exists: refresh and brief
 
