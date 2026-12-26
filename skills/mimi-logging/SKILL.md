@@ -18,8 +18,8 @@ Report mimi's usage in this project. The only file this writes is the report und
    - If there is an `estimated input tokens saved` line, say that it compares medians across different
      tasks before and after adoption. It shows a trend, not a controlled measurement. The controlled
      numbers are in mimi's README.
-   - A memory file marked `never read` after 10 or more sessions is a candidate to merge or delete. Name
-     it. Do not delete it.
+   - `no read found` is not a reason to merge or delete a file. The count comes from file paths in tool
+     calls, so it misses some reads, and a trap that has not come up again is still worth keeping.
    - If more than 3,000 tokens load into every session, suggest trimming `mimi/STATE.md` or shortening
      headings.
    - If `mimi-close` ran in far fewer sessions than there were sessions, the memory is not being kept

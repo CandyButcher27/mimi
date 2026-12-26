@@ -128,4 +128,3 @@ The script cannot see these. Look for them yourself:
   section so each trap has its own heading. Then run `index`.
 - two files answering the same question → merge
 - a line that repeats the code → delete
-- a `mimi/memory/` file nobody has needed in a month of sessions → merge or delete

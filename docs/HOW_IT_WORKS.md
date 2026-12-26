@@ -147,8 +147,9 @@ installs no hooks and logs nothing while you work. Each report is printed and sa
 - **Before and after:** median input tokens, tool calls and searches per prompt, before and after
   adoption, and the estimated tokens saved. Adoption is the first commit that added mimi's block, or the
   first session that ran `init`. The comparison needs three sessions on each side.
-- **Use:** how many sessions opened a memory file, and how often each file was read. A file that is never
-  read is a candidate to merge or delete.
+- **Use:** how many sessions opened a memory file, and how often each file was read, with
+  the Read and Grep tools or with shell commands such as `cat` and `grep`. Reads made while closing are left
+  out. The count misses some reads, so `no read found` is not a reason to delete a file.
 
 Illustrative output:
 

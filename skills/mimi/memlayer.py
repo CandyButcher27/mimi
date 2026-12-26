@@ -41,6 +41,11 @@ HANDOFF = ("Branch:", "Uncommitted:", "Stopped at:", "Tried, failed:", "Resume w
 LAST_SESSION = re.compile(r"^## Last session[^\n]*\n(.*?)(?=^#{1,2} |\Z)", re.M | re.S)
 CONFLICT = re.compile(r"^(<{7}|>{7})( |$)", re.M)
 SEARCH_CMD = re.compile(r"\b(grep|rg|find|git grep|git log)\b")
+SEARCHED = f"{DIR}/ (searched)"
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?^\s*\2\s*$", re.S | re.M)
+SEGMENT = re.compile(r"&&|\|\||[;|\n]")
+TOKEN = re.compile(r"\"[^\"]*\"|'[^']*'|\S+")
+SHELL_READERS = {"cat", "head", "tail", "sed", "awk", "less", "more", "bat", "nl", "grep", "rg", "Get-Content", "gc", "Select-String", "sls"}
 BYTES_PER_TOKEN = 4
 MIN_SESSIONS = 3
 
@@ -234,9 +239,44 @@ def transcript_dir(root: Path) -> Path:
     return home / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(root))
 
 
+def resolve(path: str, cwd: str) -> str:
+    path = os.path.expanduser(path.replace("\\", "/"))
+    if os.name == "nt":
+        path = re.sub(r"^/(?:mnt/)?([a-zA-Z])/", r"\1:/", path)
+    return os.path.normpath(os.path.join(cwd, path))
+
+
+def memory_file(path: str, cwd: str, root: Path) -> str | None:
+    try:
+        rel = Path(resolve(path, cwd)).relative_to(root).as_posix()
+    except ValueError:
+        return None
+    if rel in (DIR, f"{DIR}/memory") or (rel.startswith(f"{DIR}/") and "*" in rel):
+        return SEARCHED
+    return rel if rel in (ISSUES, DECISIONS) or (rel.startswith(f"{DIR}/memory/") and rel.endswith(".md")) else None
+
+
+# ponytail: splits on shell separators without parsing quotes, so a quoted `;` or `|` can hide a read; a real parser if counts look off
+def shell_reads(command: str, cwd: str, root: Path) -> set[str]:
+    found = set()
+    for segment in SEGMENT.split(HEREDOC.sub(r"<<\3", command)):
+        words = [w.strip("\"'") for w in TOKEN.findall(segment)]
+        if len(words) > 1 and words[0] in ("cd", "Set-Location"):
+            cwd = resolve(words[1], cwd)
+            continue
+        if words[:2] == ["git", "grep"]:
+            words = words[1:]
+        if not words or words[0] not in SHELL_READERS or (words[0] == "sed" and any(w.startswith("-i") for w in words)):
+            continue
+        for i, word in enumerate(words[1:], 1):
+            if ">" not in word and not words[i - 1].endswith(">") and (rel := memory_file(word, cwd, root)):
+                found.add(rel)
+    return found
+
+
 def session(path: Path, root: Path) -> dict:
     s = {"start": None, "prompts": 0, "closes": 0, "input": 0, "cached": 0, "output": 0, "tools": 0, "searches": 0, "init": False, "reads": Counter()}
-    usage, tools = {}, {}
+    usage, tools, reads, closing = {}, {}, {}, False
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
@@ -250,15 +290,31 @@ def session(path: Path, root: Path) -> dict:
             content = msg.get("content") or []
             if ev["type"] == "assistant":
                 usage[msg.get("id")] = msg.get("usage") or {}
-                tools.update((c["id"], c) for c in content if isinstance(c, dict) and c.get("type") == "tool_use")
+                for c in content:
+                    if not isinstance(c, dict) or c.get("type") != "tool_use":
+                        continue
+                    tools[c["id"]] = c
+                    args, cwd = c.get("input") or {}, ev.get("cwd") or str(root)
+                    closing |= c.get("name") == "Skill" and args.get("skill") == "mimi-close"
+                    # closing re-reads memory to update it, which says nothing about whether the work used it
+                    if closing:
+                        continue
+                    if c.get("name") in ("Read", "Grep") and (target := args.get("file_path") or args.get("path")):
+                        reads[c["id"]] = {memory_file(target, cwd, root)} - {None}
+                    elif c.get("name") in ("Bash", "PowerShell"):
+                        reads[c["id"]] = shell_reads(str(args.get("command", "")), cwd, root)
                 continue
+            for c in content:
+                if isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error"):
+                    reads.pop(c.get("tool_use_id"), None)
             if isinstance(content, str):
                 text = content
             else:
                 text = " ".join(c.get("text", "") for c in content if isinstance(c, dict) and c.get("type") == "text")
             if text.strip() and not ev.get("isMeta") and not ev.get("isCompactSummary") and not text.startswith("<local-command"):
                 s["prompts"] += 1
-                s["closes"] += "<command-name>/mimi-close" in text
+                closing = "<command-name>/mimi-close" in text
+                s["closes"] += closing
     for u in usage.values():
         s["input"] += u.get("input_tokens", 0) + u.get("cache_creation_input_tokens", 0) + u.get("cache_read_input_tokens", 0)
         s["cached"] += u.get("cache_read_input_tokens", 0)
@@ -270,13 +326,7 @@ def session(path: Path, root: Path) -> dict:
         s["searches"] += t.get("name") in ("Grep", "Glob") or (t.get("name") == "Bash" and bool(SEARCH_CMD.search(cmd)))
         s["init"] |= "memlayer.py" in cmd and " init" in cmd
         s["closes"] += t.get("name") == "Skill" and args.get("skill") == "mimi-close"
-        if t.get("name") == "Read" and args.get("file_path"):
-            try:
-                rel = (root / args["file_path"]).resolve().relative_to(root).as_posix()
-            except (ValueError, OSError):
-                continue
-            if rel in (ISSUES, DECISIONS) or rel.startswith(f"{DIR}/memory/"):
-                s["reads"][rel] += 1
+    s["reads"].update(rel for found in reads.values() for rel in found)
     return s
 
 
@@ -357,8 +407,10 @@ def stats(root: Path) -> str:
     reads = sum((s["reads"] for s in after), Counter())
     opened = sum(bool(s["reads"]) for s in after)
     out += ["", "Memory use since adoption", f"  sessions that opened a memory file: {opened} of {len(after)}"]
+    if reads[SEARCHED]:
+        out.append(f"  {SEARCHED:<35} {reads[SEARCHED]}x")
     for rel in readable:
-        out.append(f"  {rel:<35} {f'read {reads[rel]}x' if reads[rel] else 'never read' + (', empty' if rel in empty else '')}")
+        out.append(f"  {rel:<35} {f'read {reads[rel]}x' if reads[rel] else 'no read found' + (', empty' if rel in empty else '')}")
     return "\n".join(out)
 
 
@@ -439,9 +491,9 @@ def selftest() -> None:
             ]
             read_mem = {"type": "tool_use", "id": "t3", "name": "Read", "input": {"file_path": str(root / "mimi/memory/external.md")}}
             b = [
+                {"type": "assistant", "message": {"id": "m2", "usage": usage, "content": [read_mem]}},
                 {"type": "user", "timestamp": "2026-01-02T00:00:00Z", "message": {"content": "<command-name>/mimi-close</command-name>"}},
                 {"type": "user", "message": {"content": "<local-command-stdout>x</local-command-stdout>"}},
-                {"type": "assistant", "message": {"id": "m2", "usage": usage, "content": [read_mem]}},
                 {"type": "user", "message": {"content": [{"type": "tool_result", "content": "..."}]}},
                 {"type": "user", "isSidechain": True, "message": {"content": "subagent prompt"}},
             ]

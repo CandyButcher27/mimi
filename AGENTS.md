@@ -72,7 +72,7 @@ as a traceback.
 |---|---|---|
 | `/mimi-start` | Once per project | Sets the project up (New or Adopt) if it has no `mimi/`. Run again later only for a brief: it runs `index` and `check`, compares the `Last session` handoff with the working tree, and says where work stopped |
 | `/mimi-close` | End of a session | Writes what the session learned, rewrites `mimi/STATE.md`, runs `index` and `check` (below) |
-| `/mimi-logging` | Any time | Runs `stats`, saves the report to `mimi/logs/`, and reads the result: tokens loaded per session, per-prompt tokens and searches before and after adoption, memory files never read |
+| `/mimi-logging` | Any time | Runs `stats`, saves the report to `mimi/logs/`, and reads the result: tokens loaded per session, per-prompt tokens and searches before and after adoption, which memory files were opened |
 
 ## Closing a session: `/mimi-close`
 

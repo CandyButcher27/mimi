@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 
@@ -66,3 +67,48 @@ def test_issue_may_have_sub_headings(root):
     m.save(root / m.ISSUES, "# Issues\n## ISS-1 — x\nSymptom: a\n### Root cause\nCause: b\n## Notes\nCause: c\n## ISS-2 — y\nSymptom: d\n")
     m.index(root)
     assert m.check(root) == [f"{m.ISSUES}: 'ISS-2 — y' needs Symptom: and Cause:"]
+
+
+def opened(root, command, cwd=None):
+    return sorted(m.shell_reads(command, str(cwd or root), root))
+
+
+def test_shell_reads_are_counted(root):
+    issues, note = m.ISSUES, "mimi/memory/external.md"
+    assert opened(root, f"cat {issues} 2>/dev/null | head -5; grep -n x '{note}'") == [issues, note]
+    assert opened(root, f'sed -n 1,40p "{(root / note).as_posix()}"') == [note]
+    assert opened(root, "cd mimi && cat ISSUES.md") == [issues]
+    assert opened(root, "cat mimi/ISSUES.md", root / "docs") == []
+    assert opened(root, "cat ../mimi/ISSUES.md", root / "docs") == [issues]
+    assert opened(root, "grep -rn boom mimi/") == [m.SEARCHED]
+    assert opened(root, "Get-Content mimi\\ISSUES.md") == [issues]
+
+
+def test_shell_writes_and_mentions_are_not_reads(root):
+    assert opened(root, "echo done >> mimi/ISSUES.md") == []
+    assert opened(root, "sed -i 's/a/b/' mimi/ISSUES.md") == []
+    assert opened(root, "cat > mimi/ISSUES.md <<'E'\ncat mimi/decisions.md\nE") == []
+    assert opened(root, "ls mimi/ISSUES.md") == []
+    assert opened(root, "cat sub/mimi/ISSUES.md") == []
+
+
+def test_failed_reads_and_reads_while_closing_do_not_count(root, tmp_path_factory):
+    def use(i, name, **args):
+        return {"type": "assistant", "cwd": str(root), "message": {"id": f"m{i}", "content": [{"type": "tool_use", "id": f"t{i}", "name": name, "input": args}]}}
+
+    def user(content):
+        return {"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"content": content}}
+
+    issues, decisions = str(root / m.ISSUES), str(root / m.DECISIONS)
+    log = tmp_path_factory.mktemp("log") / "s.jsonl"
+    log.write_text("\n".join(json.dumps(e) for e in [
+        user("fix it"),
+        use(1, "Read", file_path=issues),
+        user([{"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "no such file"}]),
+        use(2, "Bash", command="cat mimi/decisions.md"),
+        use(3, "Skill", skill="mimi-close"),
+        use(4, "Read", file_path=issues),
+        user("one more thing"),
+        use(5, "Grep", pattern="x", path=str(root / "mimi")),
+    ]), encoding="utf-8")
+    assert dict(m.session(log, root)["reads"]) == {m.DECISIONS: 1, m.SEARCHED: 1}
