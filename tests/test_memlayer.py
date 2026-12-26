@@ -1,5 +1,6 @@
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -171,3 +172,47 @@ Superseded by DEC-6 for the saved copy only.
     m.index(root)
     assert map_line(root, "decisions.md").endswith(
         "contains: DEC-4 — Postgres cache; DEC-5 — Keep both clients (results part superseded by DEC-6)")
+
+
+def git(root, *args):
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True).stdout
+
+
+def test_local_init_keeps_the_import_out_of_git(tmp_path):
+    git(tmp_path, "init", "-q")
+    (tmp_path / "CLAUDE.md").write_text("# Public rules\n", encoding="utf-8")
+    (tmp_path / "AGENTS.md").write_text("# Public rules\n", encoding="utf-8")
+    m.init(tmp_path, local=True)
+    assert m.read(tmp_path / "CLAUDE.md") == m.read(tmp_path / "AGENTS.md") == "# Public rules\n"
+    assert m.read(tmp_path / m.LOCAL_FILE) == m.POINTER
+    assert git(tmp_path, "status", "--short").split() == ["??", "AGENTS.md", "??", "CLAUDE.md"]
+    assert m.check(tmp_path) == [] and m.init(tmp_path) == [] and m.init(tmp_path, local=True) == []
+    assert m.autoload(tmp_path) >= len("# Public rules\n") + len(m.POINTER)
+
+
+def test_local_init_works_outside_git(tmp_path):
+    m.init(tmp_path, local=True)
+    assert m.check(tmp_path) == [] and not (tmp_path / "CLAUDE.md").exists()
+
+
+def test_profile_is_added_once_to_installed_agents_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(m.Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".codex").mkdir()
+    (tmp_path / ".claude/CLAUDE.md").write_bytes(b"# Mine\r\nrule\r\n")
+    assert len(m.profile()) == 3
+    assert (tmp_path / ".claude/CLAUDE.md").read_bytes().startswith(b"# Mine\r\nrule\r\n\r\n<!-- mimi:profile:start -->\r\n")
+    assert "@~/.mimi/PROFILE.md" in m.read(tmp_path / ".codex/AGENTS.md")
+    assert not (tmp_path / ".gemini").exists()
+    m.save(tmp_path / ".mimi/PROFILE.md", "# How I work\n- uv, never pip (told 2026-01-01)\n")
+    assert m.profile() == [] and "uv, never pip" in m.read(tmp_path / ".mimi/PROFILE.md")
+
+
+def test_long_profile_is_flagged(root, tmp_path_factory, monkeypatch):
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setattr(m.Path, "home", lambda: home)
+    assert m.check(root) == []
+    (home / ".mimi").mkdir()
+    m.save(home / ".mimi/PROFILE.md", "x\n" * 41)
+    assert m.check(root) == ["~/.mimi/PROFILE.md: 41 lines, cap 40"]

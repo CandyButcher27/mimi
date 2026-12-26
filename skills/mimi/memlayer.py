@@ -20,6 +20,16 @@ STATE = f"{DIR}/STATE.md"
 ISSUES = f"{DIR}/ISSUES.md"
 DECISIONS = f"{DIR}/decisions.md"
 AGENT_FILES = ("CLAUDE.md", "AGENTS.md", "GEMINI.md")
+LOCAL_FILE = "CLAUDE.local.md"
+PROFILE = ".mimi/PROFILE.md"
+PROFILE_CAP = 40
+PROFILE_START = "<!-- mimi:profile:start -->"
+PROFILE_POINTER = f"""{PROFILE_START}
+@~/{PROFILE}
+If ~/{PROFILE} is not already in your context, read it before starting any task.
+Before your first command in a folder that has `{MAP}`, read that file and `{STATE}`, unless they are already in your context.
+<!-- mimi:profile:end -->
+"""
 AUTO_START = "<!-- mimi:auto:start -->"
 AUTO_END = "<!-- mimi:auto:end -->"
 SEARCH_RULE = ("No full answer in the file you opened? Before you move on, search all of memory for the error text, names "
@@ -103,15 +113,21 @@ def imports_map(text: str) -> bool:
     return any(f"@{MAP}" in block for block in BLOCK.findall(text))
 
 
+def appended(text: str, block: str) -> str:
+    return text.rstrip() + ("\n\n" if text.strip() else "") + block
+
+
 def with_import(text: str) -> str:
     if START not in text:
-        return text.rstrip() + ("\n\n" if text.strip() else "") + POINTER
+        return appended(text, POINTER)
     # a damaged block may hold lines the user wants, so the import goes in and nothing comes out
     head, tail = text.split(START, 1)
     return head + (POINTER.removesuffix(f"{END}\n") + tail.removeprefix("\n") if END in tail else POINTER + tail.removeprefix("\n"))
 
 
 def agent_files(root: Path) -> list[str]:
+    if imports_map(read(root / LOCAL_FILE)):
+        return [LOCAL_FILE, *(n for n in AGENT_FILES if START in read(root / n))]
     # a file holding SKIP is a document that happens to share the name, such as a product's own AGENTS.md
     found = [n for n in AGENT_FILES if (root / n).exists() and SKIP not in read(root / n)]
     # with none, make both: Claude Code reads CLAUDE.md, and Codex, OpenCode, Cursor and Copilot read AGENTS.md
@@ -119,15 +135,49 @@ def agent_files(root: Path) -> list[str]:
 
 
 def autoload(root: Path) -> int:
-    largest = max((len(read(root / n).encode("utf-8")) for n in agent_files(root)), default=0)
-    return largest + sum(len(read(root / n).encode("utf-8")) for n in (MAP, STATE))
+    def size(name: str) -> int:
+        return len(read(root / name).encode("utf-8"))
+
+    files = agent_files(root)
+    largest = max((size(n) for n in files if n != LOCAL_FILE), default=0)
+    if LOCAL_FILE in files:
+        largest = max(largest, size("CLAUDE.md") + size(LOCAL_FILE))
+    return largest + size(MAP) + size(STATE)
 
 
 def memory_files(root: Path) -> list[str]:
     return sorted(p.relative_to(root).as_posix() for p in (root / DIR / "memory").rglob("*.md"))
 
 
-def init(root: Path) -> list[str]:
+def exclude_from_git(root: Path, name: str) -> None:
+    out = subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=root, capture_output=True, text=True)
+    if out.returncode or not subprocess.run(["git", "check-ignore", "-q", name], cwd=root).returncode:
+        return
+    path = root / out.stdout.strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text, eol = load(path)
+    save(path, text + ("" if not text or text.endswith("\n") else "\n") + name + "\n", eol)
+
+
+def profile() -> list[str]:
+    done = []
+    path = Path.home() / PROFILE
+    if not path.exists():
+        path.parent.mkdir(exist_ok=True)
+        save(path, render("PROFILE.md"))
+        done.append(f"created ~/{PROFILE}")
+    claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    for folder, name in ((claude, "CLAUDE.md"), (Path.home() / ".codex", "AGENTS.md"),
+                         (Path.home() / ".config/opencode", "AGENTS.md"), (Path.home() / ".gemini", "GEMINI.md")):
+        if folder.is_dir():
+            text, eol = load(folder / name)
+            if PROFILE_START not in text:
+                save(folder / name, appended(text, PROFILE_POINTER), eol)
+                done.append(f"added the profile import to {folder / name}")
+    return done
+
+
+def init(root: Path, local: bool = False) -> list[str]:
     done = []
     for name in SEEDED:
         dst = root / DIR / name
@@ -144,7 +194,9 @@ def init(root: Path) -> list[str]:
     if not unignore.exists():
         save(unignore, "!*\n")
         done.append(f"created {DIR}/.ignore (lets agent search tools see {DIR}/ although git ignores it)")
-    for name in agent_files(root):
+    if local:
+        exclude_from_git(root, LOCAL_FILE)
+    for name in [LOCAL_FILE] if local else agent_files(root):
         text, eol = load(root / name)
         if not imports_map(text):
             save(root / name, with_import(text), eol)
@@ -232,7 +284,9 @@ def check(root: Path) -> list[str]:
         problems.append(f"{STATE}: empty, so a session starts without the current state")
     for name in agent_files(root):
         if not imports_map(read(root / name)):
-            problems.append(f"{name}: does not import {MAP}, so memory never loads; run init")
+            problems.append(f"{name}: does not import {MAP}, so memory never loads; run init (init --local keeps the import out of git)")
+    if (n := len(read(Path.home() / PROFILE).splitlines())) > PROFILE_CAP:
+        problems.append(f"~/{PROFILE}: {n} lines, cap {PROFILE_CAP}")
     if (root / DIR / ".gitignore").exists() and read(root / DIR / ".ignore").strip() != "!*":
         problems.append(f"{DIR}/.ignore: missing, so agent search tools cannot see {DIR}/; run init")
     mapped = read(root / MAP)
@@ -511,10 +565,10 @@ def selftest() -> None:
         assert check(root) == [f"{STATE}: Last session handoff lacks Uncommitted:, Tried, failed:, Resume with:; rewrite it with mimi-close"], check(root)
         (root / STATE).write_text("# State\nGoal: x\n", encoding="utf-8")
         (root / "CLAUDE.md").write_text("# Mine\n", encoding="utf-8")
-        assert check(root) == [f"CLAUDE.md: does not import {MAP}, so memory never loads; run init"], check(root)
+        assert check(root) == [f"CLAUDE.md: does not import {MAP}, so memory never loads; run init (init --local keeps the import out of git)"], check(root)
         init(root)
         (root / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
-        assert check(root) == [f"AGENTS.md: does not import {MAP}, so memory never loads; run init"], check(root)
+        assert check(root) == [f"AGENTS.md: does not import {MAP}, so memory never loads; run init (init --local keeps the import out of git)"], check(root)
         assert init(root) == [f"added the {MAP} import to AGENTS.md"] and check(root) == [], check(root)
         with tempfile.TemporaryDirectory() as fresh:
             new = Path(fresh)
@@ -567,20 +621,25 @@ def selftest() -> None:
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    usage = "usage: memlayer.py init [dir] | index [dir] | check [dir] | stats [dir] | selftest"
-    if len(sys.argv) < 2 or sys.argv[1] not in ("init", "index", "check", "stats", "selftest"):
+    usage = "usage: memlayer.py init [--local] [dir] | profile | index [dir] | check [dir] | stats [dir] | selftest"
+    if len(sys.argv) < 2 or sys.argv[1] not in ("init", "profile", "index", "check", "stats", "selftest"):
         print(usage)
         return 2
     if sys.argv[1] == "selftest":
         selftest()
         return 0
-    root = Path(sys.argv[2] if len(sys.argv) > 2 else ".").resolve()
+    if sys.argv[1] == "profile":
+        print("\n".join(profile()) or "profile already set up, nothing to do")
+        return 0
+    local = sys.argv[1] == "init" and "--local" in sys.argv
+    args = [a for a in sys.argv[2:] if not (local and a == "--local")]
+    root = Path(args[0] if args else ".").resolve()
     if not root.is_dir():
         print(f"error: {root} is not a directory")
         return 2
     try:
         if sys.argv[1] == "init":
-            print("\n".join(init(root)) or "already initialised, nothing to do")
+            print("\n".join(init(root, local)) or "already initialised, nothing to do")
             return 0
         if sys.argv[1] == "index":
             result = index(root)
