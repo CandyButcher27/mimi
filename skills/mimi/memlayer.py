@@ -20,6 +20,14 @@ STATE = f"{DIR}/STATE.md"
 ISSUES = f"{DIR}/ISSUES.md"
 DECISIONS = f"{DIR}/decisions.md"
 AGENT_FILES = ("CLAUDE.md", "AGENTS.md", "GEMINI.md")
+AUTO_START = "<!-- mimi:auto:start -->"
+AUTO_END = "<!-- mimi:auto:end -->"
+SEARCH_RULE = ("No full answer in the file you opened? Before you move on, search all of memory for the error text, names "
+               f"and other words for it: `grep -rniE \"word1|word2\" {DIR}/`")
+SUB_RULE = (f"Each folder below keeps its own memory, which may not load by itself. Before your first command there, "
+            f"read its `{MAP}` and `{STATE}`:")
+SUB_DEPTH = 3
+SKIP_DIRS = {"node_modules", "venv", "__pycache__", "site-packages"}
 POINTER = f"{START}\n@{MAP}\nIf {MAP} is not already in your context, read it and {STATE} before starting any task.\n{END}\n"
 SEEDED = ("MIMI.md", "STATE.md", "ISSUES.md", "decisions.md", "memory/external.md")
 CAPS = {MAP: 100, STATE: 60}
@@ -31,6 +39,9 @@ COMMENT = re.compile(r"<!--.*?-->", re.S)
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.S | re.M)
 FENCE_SPLIT = re.compile(rf"({FENCE.pattern})", re.S | re.M)
 BLOCK = re.compile(rf"{START}\n(.*?){END}", re.S)
+AUTO = re.compile(rf"{AUTO_START}\n.*?{AUTO_END}\n\n?", re.S)
+WRITE_SECTION = re.compile(r"^### What to write", re.M)
+SUPERSEDED = re.compile(r"\A#+ (?:[^\n]*\(superseded[^\n]*\)|\S+ — superseded\b[^\n]*)$|^superseded by \S+$", re.I | re.M)
 STATE_IMPORT = re.compile(r"^@(mimi/)?STATE\.md\s*$", re.M)
 INDEX_LINE = re.compile(r"^(- .*?→ `(mimi/memory/[^`]+\.md)`)(?: — (?:contains: .*|empty))?$", re.M)
 TOP_LINE = re.compile(r"^(- .*?→ `(mimi/ISSUES\.md|mimi/decisions\.md)`.*?)(?: — (?:contains: .*|empty))?$", re.M)
@@ -142,10 +153,48 @@ def init(root: Path) -> list[str]:
     return done
 
 
+def sub_projects(root: Path) -> list[str]:
+    found = []
+    for path, dirs, _ in os.walk(root):
+        here = Path(path)
+        if here != root and (here / MAP).exists():
+            found.append(here.relative_to(root).as_posix())
+            dirs.clear()
+        elif len(here.relative_to(root).parts) >= SUB_DEPTH:
+            dirs.clear()
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d not in SKIP_DIRS and here / d != root / DIR]
+    return sorted(found)
+
+
+def auto_block(root: Path) -> str:
+    lines = [SEARCH_RULE]
+    if subs := sub_projects(root):
+        lines += ["", SUB_RULE, *(f"- `{s}/`" for s in subs)]
+    return "\n".join([AUTO_START, *lines, AUTO_END, "", ""])
+
+
+def with_auto_block(root: Path, text: str) -> str:
+    block, rest = auto_block(root), AUTO.sub("", text)
+    if AUTO.search(text):
+        at = AUTO.search(text).start()
+    elif section := WRITE_SECTION.search(rest):
+        at = section.start()
+    else:
+        rest = rest.rstrip() + "\n\n"
+        at = len(rest)
+    return rest[:at] + block + rest[at:]
+
+
+def headings(body: str, rel: str) -> list[str]:
+    if rel == DECISIONS:
+        body = "".join(e for e in re.split(r"^(?=#{2,3} )", body, flags=re.M) if not SUPERSEDED.search(e))
+    return HEADING.findall(body)
+
+
 def indexed(root: Path, text: str) -> str:
     def fill(m: re.Match) -> str:
         body = FENCE.sub("", COMMENT.sub("", read(root / m[2])))
-        heads = HEADING.findall(body)
+        heads = headings(body, m[2])
         if heads:
             return m[1] + f" — contains: {'; '.join(h.strip() for h in heads)}"
         return m[1] + (" — empty" if is_empty(read(root / m[2])) else "")
@@ -156,7 +205,7 @@ def indexed(root: Path, text: str) -> str:
 
     parts = FENCE_SPLIT.split(text)
     parts[::2] = [TOP_LINE.sub(top, INDEX_LINE.sub(fill, part)) for part in parts[::2]]
-    return "".join(parts)
+    return with_auto_block(root, "".join(parts))
 
 
 def index(root: Path) -> bool | None:
@@ -190,7 +239,8 @@ def check(root: Path) -> list[str]:
     refs = {m[2] for m in INDEX_LINE.finditer(FENCE.sub("", mapped))}
     if mapped and not STATE_IMPORT.search(mapped):
         problems.append(f"{MAP}: does not import @STATE.md, so the current state never loads; add that line back")
-    if (loaded := autoload(root)) > AUTOLOAD_CAP:
+    # the generated block is the script's own text, which nobody can shorten
+    if (loaded := autoload(root) - sum(len(b.encode("utf-8")) for b in AUTO.findall(mapped))) > AUTOLOAD_CAP:
         problems.append(f"instruction file + {MAP} + {STATE}: {loaded:,} bytes load into every session, cap {AUTOLOAD_CAP:,}; merge memory files or shorten headings")
     if mapped and indexed(root, mapped) != mapped:
         problems.append(f"{MAP}: index lines are stale, run index")

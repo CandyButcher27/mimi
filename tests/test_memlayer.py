@@ -1,4 +1,5 @@
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -112,3 +113,61 @@ def test_failed_reads_and_reads_while_closing_do_not_count(root, tmp_path_factor
         use(5, "Grep", pattern="x", path=str(root / "mimi")),
     ]), encoding="utf-8")
     assert dict(m.session(log, root)["reads"]) == {m.DECISIONS: 1, m.SEARCHED: 1}
+
+
+def sub_project(root, rel):
+    m.init(root / rel)
+
+
+def test_index_lists_sub_projects_until_they_are_gone(root):
+    for rel in ("web", "libs/core", "web/inner", "node_modules/dep", ".worktrees/web", "mimi-tool", "a/b/c/d"):
+        sub_project(root, rel)
+    assert f"{m.MAP}: index lines are stale, run index" in m.check(root)
+    m.index(root)
+    text = m.read(root / m.MAP)
+    assert [line for line in text.splitlines() if line.startswith("- `") and line.endswith("/`")] == ["- `libs/core/`", "- `mimi-tool/`", "- `web/`"]
+    assert m.check(root) == [] and not m.index(root)
+    shutil.rmtree(root / "libs")
+    m.index(root)
+    assert "libs/core" not in m.read(root / m.MAP)
+
+
+def test_project_folder_named_mimi_is_listed(root):
+    sub_project(root, "tools/mimi")
+    m.index(root)
+    assert "- `tools/mimi/`" in m.read(root / m.MAP)
+
+
+def test_index_adds_the_search_rule_to_an_older_map(root):
+    older = m.AUTO.sub("", m.read(root / m.MAP)).replace("### What to write", "My own line.\n\n### What to write")
+    m.save(root / m.MAP, older)
+    assert m.index(root) and not m.index(root)
+    text = m.read(root / m.MAP)
+    assert m.AUTO.sub("", text) == older
+    assert text.index("My own line.") < text.index("search all of memory") < text.index("### What to write")
+
+
+def test_generated_text_does_not_count_against_the_cap(root):
+    m.index(root)
+    room = m.AUTOLOAD_CAP - m.autoload(root) + sum(len(b.encode()) for b in m.AUTO.findall(m.read(root / m.MAP)))
+    m.save(root / "CLAUDE.md", m.read(root / "CLAUDE.md") + "x" * room)
+    assert m.check(root) == []
+    m.save(root / "CLAUDE.md", m.read(root / "CLAUDE.md") + "x" * 200)
+    assert any("load into every session" in p for p in m.check(root))
+
+
+def test_superseded_decisions_leave_the_map(root):
+    m.save(root / m.DECISIONS, """# Decisions
+## DEC-1 — Redis cache
+Superseded by DEC-4.
+Why: x
+## DEC-2 — Superseded by DEC-4
+## DEC-3 — Peek layout (superseded)
+## DEC-4 — Postgres cache
+Rejected: Redis, superseded by this entry
+## DEC-5 — Keep both clients (results part superseded by DEC-6)
+Superseded by DEC-6 for the saved copy only.
+""")
+    m.index(root)
+    assert map_line(root, "decisions.md").endswith(
+        "contains: DEC-4 — Postgres cache; DEC-5 — Keep both clients (results part superseded by DEC-6)")
