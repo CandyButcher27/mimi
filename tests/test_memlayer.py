@@ -216,3 +216,11 @@ def test_long_profile_is_flagged(root, tmp_path_factory, monkeypatch):
     (home / ".mimi").mkdir()
     m.save(home / ".mimi/PROFILE.md", "x\n" * 41)
     assert m.check(root) == ["~/.mimi/PROFILE.md: 41 lines, cap 40"]
+
+
+def test_block_without_end_marker_does_not_swallow_the_users_lines(root):
+    text = m.read(root / m.MAP).replace(f"{m.AUTO_END}\n", "").replace("### What to write", "My own line.\n\n### What to write")
+    m.save(root / m.MAP, text)
+    m.index(root)
+    m.index(root)
+    assert "My own line." in m.read(root / m.MAP) and m.check(root) == []
