@@ -232,3 +232,16 @@ def test_import_written_by_hand_in_the_local_file_counts(tmp_path):
     m.save(tmp_path / "CLAUDE.md", "# Public rules\n")
     assert m.check(tmp_path) == [] and m.init(tmp_path) == []
     assert m.read(tmp_path / "CLAUDE.md") == "# Public rules\n"
+
+
+def test_profile_keeps_the_opencode_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(m.Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    (tmp_path / ".claude").mkdir()
+    own = tmp_path / ".config/opencode/AGENTS.md"
+    own.parent.mkdir(parents=True)
+    m.profile()
+    assert not own.exists()
+    m.save(own, "# Mine\n")
+    m.profile()
+    assert m.PROFILE_START in m.read(own)
