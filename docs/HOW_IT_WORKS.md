@@ -163,6 +163,9 @@ installs no hooks and logs nothing while you work. Each report is printed and sa
 - **Use:** how many sessions opened a memory file, and how often each file was read, with
   the Read and Grep tools or with shell commands such as `cat` and `grep`. Reads made while closing are left
   out. The count misses some reads, so `no read found` is not a reason to delete a file.
+- **Sub-projects:** for sessions started in a parent folder, whether a sub-project's memory was read in
+  time (before the second tool call there), late or not at all. Sessions with fewer than three calls in
+  the sub-project are left out.
 
 Illustrative output:
 
