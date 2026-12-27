@@ -34,10 +34,10 @@ Install mimi for me by following the "Steps for an agent doing the install" sect
 https://github.com/CandyButcher27/mimi/blob/main/docs/INSTALL.md
 ```
 
-Or run it yourself (needs Node.js and Python 3.11+):
+Or run it yourself (needs Node.js 22.20+ and Python 3.11+):
 
 ```bash
-npx skills add CandyButcher27/mimi -g --skill '*'
+npx mimi-memory
 ```
 
 Manual install, per-agent folders, and slash commands for OpenCode and Gemini CLI:
