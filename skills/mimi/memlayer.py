@@ -170,6 +170,9 @@ def profile() -> list[str]:
     claude = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
     for folder, name in ((claude, "CLAUDE.md"), (Path.home() / ".codex", "AGENTS.md"),
                          (Path.home() / ".config/opencode", "AGENTS.md"), (Path.home() / ".gemini", "GEMINI.md")):
+        # OpenCode reads ~/.claude/CLAUDE.md only while it has no global AGENTS.md of its own
+        if folder.name == "opencode" and not (folder / name).exists() and claude.is_dir():
+            continue
         if folder.is_dir():
             text, eol = load(folder / name)
             if PROFILE_START not in text:
