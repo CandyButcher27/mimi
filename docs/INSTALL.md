@@ -25,8 +25,13 @@ https://github.com/CandyButcher27/mimi/blob/main/docs/INSTALL.md
 
 ## One command
 
-With Node.js, the [`skills`](https://github.com/vercel-labs/skills) CLI installs all four skills into
-every agent you choose:
+With Node.js 22.20+, this installs all four skills into every agent you choose:
+
+```bash
+npx mimi-memory
+```
+
+It runs the [`skills`](https://github.com/vercel-labs/skills) CLI, which you can also call yourself:
 
 ```bash
 npx skills add CandyButcher27/mimi -g --skill '*'

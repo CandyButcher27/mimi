@@ -1,0 +1,15 @@
+{
+  "name": "mimi-memory",
+  "version": "0.1.0",
+  "description": "Installs mimi, project memory for coding agents (Claude Code, Codex, OpenCode, Gemini CLI, Cursor) that keeps only what your code can't tell them.",
+  "keywords": ["claude-code", "codex", "agent-skills", "memory", "coding-agents", "opencode", "gemini-cli", "cursor"],
+  "homepage": "https://github.com/CandyButcher27/mimi#readme",
+  "repository": { "type": "git", "url": "git+https://github.com/CandyButcher27/mimi.git", "directory": "npm" },
+  "bugs": "https://github.com/CandyButcher27/mimi/issues",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "mimi-memory": "install.js" },
+  "files": ["install.js"],
+  "engines": { "node": ">=22.20.0" },
+  "dependencies": { "skills": "^1.12.2" }
+}
