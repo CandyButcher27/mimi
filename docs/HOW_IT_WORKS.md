@@ -38,6 +38,7 @@ instruction file. At the end, `/mimi-close`:
    - a bug goes to `mimi/ISSUES.md`
    - a choice goes to `mimi/decisions.md`
    - a correction is edited in place wherever the old value appears
+   - an approach that failed and could be tried again goes to `mimi/memory/<topic>.md`, so the next close cannot wipe it
    - an external fact, measurement or trap goes under its own heading in `mimi/memory/<topic>.md`
 4. rewrites `mimi/STATE.md`, including a `## Last session` handoff: branch, uncommitted work, where it
    stopped, what was tried and failed, and how to resume
@@ -101,6 +102,15 @@ task that mentions duplicate webhooks lands on the file that holds that trap:
 Files with nothing in them are marked `— empty`, so the agent skips them. A memory miss is never taken as
 an answer. The agent falls back to `git log --grep` and the code.
 
+**Folders inside folders.** An agent started in a parent folder does not always load the memory of the project
+it works in. `index` therefore lists every sub-project that has its own `mimi/`, up to three folders down, and
+tells the agent to read that memory before its first command there. The same generated block tells it to search
+all of `mimi/` when the file it opened does not hold the full answer.
+
+**Habits that hold everywhere** go in `~/.mimi/PROFILE.md`, at most 40 lines, once you create it with
+`memlayer.py profile`. The command adds one import to the global instruction file of each installed agent.
+A project's own instructions win over it.
+
 Other rules the agent follows:
 - Every fact cites something checkable: a commit, an issue ID, a command, or a date with sample size.
 - A wrong line gets fixed or deleted, never a correct one added beside it.
@@ -113,6 +123,8 @@ Other rules the agent follows:
 
 ```bash
 python memlayer.py init  [dir]   # create mimi/ and the instruction-file import; never overwrites
+python memlayer.py init --local  # the same, with the import in a git-ignored CLAUDE.local.md
+python memlayer.py profile       # create ~/.mimi/PROFILE.md and import it into your agents' global files
 python memlayer.py index [dir]   # refresh index lines in mimi/MIMI.md, mark empty files; idempotent
 python memlayer.py check [dir]   # report rot, exit 1 if any
 python memlayer.py stats [dir]   # usage and token report; also saved to mimi/logs/stats-<date>.txt
@@ -121,7 +133,8 @@ python memlayer.py selftest      # prints SELFTEST_OK
 
 `check` reports:
 - files over their line limit
-- more than 16 KB loaded into every session
+- more than 16 KB loaded into every session, not counting the generated block
+- a missing `ISSUES.md` or `decisions.md`, an empty `STATE.md`, or a map that no longer imports it
 - an instruction file (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) that no longer imports `mimi/MIMI.md`. A file
   holding `<!-- memory-layer:skip -->` is a document, not an instruction file, and is left alone
 - a stale or broken index, or a memory file the index doesn't list
@@ -147,8 +160,9 @@ installs no hooks and logs nothing while you work. Each report is printed and sa
 - **Before and after:** median input tokens, tool calls and searches per prompt, before and after
   adoption, and the estimated tokens saved. Adoption is the first commit that added mimi's block, or the
   first session that ran `init`. The comparison needs three sessions on each side.
-- **Use:** how many sessions opened a memory file, and how often each file was read. A file that is never
-  read is a candidate to merge or delete.
+- **Use:** how many sessions opened a memory file, and how often each file was read, with
+  the Read and Grep tools or with shell commands such as `cat` and `grep`. Reads made while closing are left
+  out. The count misses some reads, so `no read found` is not a reason to delete a file.
 
 Illustrative output:
 

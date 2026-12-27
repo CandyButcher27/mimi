@@ -36,12 +36,18 @@ again. `check` flags the file if it goes missing.
 **The script.** `memlayer.py` sits next to this file. Run it with `python`, or `python3` where `python`
 is missing.
 - `init` creates missing files and the import. It never overwrites anything, so it is safe on any
-  project, any number of times.
-- `index` refreshes the index lines in `mimi/MIMI.md`.
+  project, any number of times. `init --local` puts the import in `CLAUDE.local.md`, which git then ignores
+  on this machine: use it for a repo that keeps personal tooling out. Only Claude Code reads that file.
+- `index` refreshes the index lines in `mimi/MIMI.md`, and a generated block between `mimi:auto` markers: the
+  rule to search all of memory, and every sub-project up to three folders down that has its own `mimi/`.
+- `profile` creates `~/.mimi/PROFILE.md`, for habits that hold in every project, and imports it into the global
+  instruction file of each installed agent. It edits files outside the project, so run it only when the
+  user agrees.
 - `check` reports rot and exits 1 when it finds any:
   - files over their line cap
   - more than 16 KB auto-loaded (instruction file + `MIMI.md` + `STATE.md`)
-  - an instruction file that lost the import
+  - an instruction file that lost the import, or a map that lost `@STATE.md`
+  - a missing `ISSUES.md` or `decisions.md`, or an empty `STATE.md`
   - a stale or broken index
   - missing or bad `Last verified:` dates
   - incomplete `## ISS-` entries
@@ -66,7 +72,8 @@ the topic, so the symptom words come from the file itself:
   `## Stripe sends the same webhook event twice`, not `## Webhooks`.
 - `python memlayer.py index <project>` appends the headings of every memory file and of `mimi/decisions.md`
   to its index line as `— contains: …`. `mimi/ISSUES.md` is append-only and found by its symptom text, so
-  its line gets no headings. It marks a memory file, `mimi/ISSUES.md` or `mimi/decisions.md` that holds nothing
+  its line gets no headings. A decision marked `Superseded by DEC-<n>.` on its own line, or `(superseded)` in its
+  heading, leaves the map and stays in the file. It marks a memory file, `mimi/ISSUES.md` or `mimi/decisions.md` that holds nothing
   yet as `— empty`, so a task skips it. Run it after any memory edit, then `check`. It is idempotent.
 - The map tells the agent that a memory miss is not an answer: with nothing recorded, it falls back to
   `git log --grep` and the code. A thin memory must never read as "no known issue".
@@ -118,7 +125,8 @@ Run `python memlayer.py check <project>` and fix each line it prints:
 - over cap → trim. `mimi/STATE.md` over cap usually means finished work was never removed.
 - not in the index → add a "read when" line, or merge the file into another and delete it.
 - stale `Last verified:` → re-check each fact against reality. Fix it or delete it, then bump the date.
-- an instruction file does not import `mimi/MIMI.md` → run `init`, which adds the import back. If the file is
+- an instruction file does not import `mimi/MIMI.md` → run `init`, which adds the import back, or `init --local`
+  if the repo keeps personal tooling out. If the file is
   a project document that only shares the name, such as a product's own `AGENTS.md`, put
   `<!-- memory-layer:skip -->` in it instead: `check` and `init` then leave it alone.
 
@@ -128,4 +136,3 @@ The script cannot see these. Look for them yourself:
   section so each trap has its own heading. Then run `index`.
 - two files answering the same question → merge
 - a line that repeats the code → delete
-- a `mimi/memory/` file nobody has needed in a month of sessions → merge or delete

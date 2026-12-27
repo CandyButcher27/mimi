@@ -13,7 +13,7 @@ Get the project's memory ready. Follow the steps in order.
 - If `mimi/MIMI.md` exists, the script's path is on its `Find rot:` line.
 - Otherwise it is `memlayer.py` in the `mimi` skill folder, which sits next to this skill's folder:
   `../mimi/memlayer.py` from the folder holding this file. Common skill folders are `~/.claude/skills`,
-  `~/.agents/skills`, `~/.config/opencode/skills`, `~/.gemini/skills`, `~/.gemini/config/skills`, `~/.gemini/antigravity/skills` and `~/.cursor/skills`.
+  `~/.agents/skills`, `~/.config/opencode/skills`, `~/.gemini/skills`, `~/.gemini/config/skills` and `~/.cursor/skills`.
 - If the file does not exist, stop and tell the user mimi is not installed.
 
 Call it `$ML` below. Run it with `python`, or `python3` where `python` is missing.
@@ -25,7 +25,9 @@ if it has code, commits or notes. Everything goes in `mimi/`: `init` creates the
 `mimi/.gitignore` so git ignores the folder, and adds one block that loads `mimi/MIMI.md` to each of
 `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` that exists, or to a new `CLAUDE.md` and `AGENTS.md` when none
 does, which covers Claude Code, Codex, OpenCode, Cursor and Copilot. Do not create any instruction file
-yourself. Finish with the skill's report and stop. Do not start other work in the same turn.
+yourself. If the project's rules keep personal agent tooling out of the repo, run `init --local` instead. If
+`~/.mimi/PROFILE.md` does not exist, offer `python "$ML" profile` in one line and run it only on a yes.
+Finish with the skill's report and stop. Do not start other work in the same turn.
 
 ## 2. `mimi/` exists: refresh and brief
 
