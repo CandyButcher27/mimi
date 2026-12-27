@@ -48,7 +48,7 @@ VERIFIED = re.compile(r"Last verified:\s*(\S+)")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.S | re.M)
 FENCE_SPLIT = re.compile(rf"({FENCE.pattern})", re.S | re.M)
-BLOCK = re.compile(rf"{START}\n(.*?){END}", re.S)
+MAP_IMPORT = re.compile(rf"^@{re.escape(MAP)}\s*$", re.M)
 # a block that lost its end marker must not swallow the lines up to the next one
 AUTO = re.compile(rf"{AUTO_START}\n(?:(?!{AUTO_START}).)*?{AUTO_END}\n\n?", re.S)
 WRITE_SECTION = re.compile(r"^### What to write", re.M)
@@ -111,7 +111,7 @@ def is_empty(text: str) -> bool:
 
 
 def imports_map(text: str) -> bool:
-    return any(f"@{MAP}" in block for block in BLOCK.findall(text))
+    return bool(MAP_IMPORT.search(FENCE.sub("", text)))
 
 
 def appended(text: str, block: str) -> str:

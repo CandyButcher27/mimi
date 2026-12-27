@@ -224,3 +224,11 @@ def test_block_without_end_marker_does_not_swallow_the_users_lines(root):
     m.index(root)
     m.index(root)
     assert "My own line." in m.read(root / m.MAP) and m.check(root) == []
+
+
+def test_import_written_by_hand_in_the_local_file_counts(tmp_path):
+    m.init(tmp_path, local=True)
+    m.save(tmp_path / m.LOCAL_FILE, f"# Mine\n@{m.MAP}\n")
+    m.save(tmp_path / "CLAUDE.md", "# Public rules\n")
+    assert m.check(tmp_path) == [] and m.init(tmp_path) == []
+    assert m.read(tmp_path / "CLAUDE.md") == "# Public rules\n"
