@@ -70,6 +70,7 @@ TOKEN = re.compile(r"\"[^\"]*\"|'[^']*'|\S+")
 SHELL_READERS = {"cat", "head", "tail", "sed", "awk", "less", "more", "bat", "nl", "grep", "rg", "Get-Content", "gc", "Select-String", "sls"}
 BYTES_PER_TOKEN = 4
 MIN_SESSIONS = 3
+MIN_SUB_CALLS = 3
 
 
 def load(p: Path) -> tuple[str, str]:
@@ -382,15 +383,51 @@ def shell_reads(command: str, cwd: str, root: Path) -> set[str]:
     return found
 
 
-def session(path: Path, root: Path) -> dict:
-    s = {"start": None, "prompts": 0, "closes": 0, "input": 0, "cached": 0, "output": 0, "tools": 0, "searches": 0, "init": False, "reads": Counter()}
-    usage, tools, reads, closing = {}, {}, {}, False
+def sub_use(name: str, args: dict, cwd: str, root: Path, subs: list[str]) -> tuple[set[str], set[str]]:
+    # which sub-projects one tool call worked in, and whose memory it read
+    worked, read_ = set(), set()
+
+    def place(path: str) -> tuple[str | None, bool]:
+        full = Path(resolve(path, cwd))
+        sub = next((s for s in subs if full.is_relative_to(root / s)), None)
+        return sub, bool(sub) and full.is_relative_to(root / sub / DIR)
+
+    if name not in ("Bash", "PowerShell"):
+        sub, in_memory = place(str(args.get("file_path") or args.get("path") or cwd))
+        if sub and not in_memory:
+            worked.add(sub)
+        elif sub and name in ("Read", "Grep"):
+            read_.add(sub)
+        return worked, read_
+    for segment in SEGMENT.split(HEREDOC.sub(r"<<\3", str(args.get("command", "")))):
+        words = [w.strip("\"'") for w in TOKEN.findall(segment)]
+        if len(words) > 1 and words[0] in ("cd", "Set-Location"):
+            cwd = resolve(words[1], cwd)
+            continue
+        if not words:
+            continue
+        places = [place(w) for w in words[1:] if "/" in w or "\\" in w]
+        memory = {s for s, in_memory in places if in_memory}
+        if memory and words[0] in SHELL_READERS and ">" not in segment.replace("2>", ""):
+            read_ |= memory
+        elif not memory:
+            worked |= {s for s, _ in [*places, place(".")] if s}
+    return worked, read_
+
+
+def session(path: Path, root: Path, subs: list[str] = []) -> dict:
+    s = {"start": None, "prompts": 0, "closes": 0, "input": 0, "cached": 0, "output": 0, "tools": 0, "searches": 0, "init": False, "reads": Counter(), "subs": {}}
+    usage, tools, reads, steps, failed, closing = {}, {}, {}, [], set(), False
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
                 ev = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            loaded = ev.get("attachment") or {}
+            if loaded.get("type") == "nested_memory" and not ev.get("isSidechain"):
+                # Claude Code loads a folder's memory by itself when the Read tool opens a file there
+                steps.append(("", set(), {s for s in subs if Path(str(loaded.get("path"))) == root / s / MAP}))
             if ev.get("isSidechain") or ev.get("type") not in ("user", "assistant"):
                 continue
             s["start"] = s["start"] or ev.get("timestamp")
@@ -407,6 +444,8 @@ def session(path: Path, root: Path) -> dict:
                     # closing re-reads memory to update it, which says nothing about whether the work used it
                     if closing:
                         continue
+                    if subs:
+                        steps.append((c["id"], *sub_use(c.get("name", ""), args, cwd, root, subs)))
                     if c.get("name") in ("Read", "Grep") and (target := args.get("file_path") or args.get("path")):
                         reads[c["id"]] = {memory_file(target, cwd, root)} - {None}
                     elif c.get("name") in ("Bash", "PowerShell"):
@@ -415,6 +454,7 @@ def session(path: Path, root: Path) -> dict:
             for c in content:
                 if isinstance(c, dict) and c.get("type") == "tool_result" and c.get("is_error"):
                     reads.pop(c.get("tool_use_id"), None)
+                    failed.add(c.get("tool_use_id"))
             if isinstance(content, str):
                 text = content
             else:
@@ -434,12 +474,18 @@ def session(path: Path, root: Path) -> dict:
         s["searches"] += t.get("name") in ("Grep", "Glob") or (t.get("name") == "Bash" and bool(SEARCH_CMD.search(cmd)))
         s["init"] |= "memlayer.py" in cmd and " init" in cmd
         s["closes"] += t.get("name") == "Skill" and args.get("skill") == "mimi-close"
+    for sub in subs:
+        calls = [bool(sub in worked) for _, worked, _ in steps]
+        seen = next((i for i, (tool, _, read_) in enumerate(steps) if sub in read_ and tool not in failed), None)
+        if sum(calls) >= MIN_SUB_CALLS:
+            s["subs"][sub] = None if seen is None else sum(calls[:seen])
     s["reads"].update(rel for found in reads.values() for rel in found)
     return s
 
 
 def sessions(root: Path) -> list[dict]:
-    found = [session(p, root) for p in sorted(transcript_dir(root).glob("*.jsonl"))]
+    subs = sub_projects(root)
+    found = [session(p, root, subs) for p in sorted(transcript_dir(root).glob("*.jsonl"))]
     found = [s for s in found if s["start"] and s["prompts"]]
     for s in found:
         s["start"] = datetime.fromisoformat(s["start"]).astimezone()
@@ -507,9 +553,7 @@ def stats(root: Path) -> str:
         rows = [("input tokens", "input"), ("tool calls", "tools"), ("searches", "searches")]
         out += ["", "  median per prompt     before     after"]
         out += [f"  {label:<18}{per_prompt(before, k):>10,.1f}{per_prompt(after, k):>10,.1f}" for label, k in rows]
-        saved = (per_prompt(before, "input") - per_prompt(after, "input")) * total(after, "prompts")
-        out.append(f"  estimated input tokens saved: {saved:,.0f} (median difference x prompts since adoption;"
-                   " different tasks, so a trend, not a measurement)")
+        out.append("  different tasks before and after, so a trend, not a saving")
     else:
         out.append(f"  before/after comparison needs {MIN_SESSIONS} sessions on each side, have {len(before)} before and {len(after)} after")
     reads = sum((s["reads"] for s in after), Counter())
@@ -519,6 +563,13 @@ def stats(root: Path) -> str:
         out.append(f"  {SEARCHED:<35} {reads[SEARCHED]}x")
     for rel in readable:
         out.append(f"  {rel:<35} {f'read {reads[rel]}x' if reads[rel] else 'no read found' + (', empty' if rel in empty else '')}")
+    if used := [(sub, n) for s in after for sub, n in s["subs"].items()]:
+        out += ["", "Sub-project memory, in sessions started here"]
+        for sub in sorted({sub for sub, _ in used}):
+            counts = [n for name, n in used if name == sub]
+            late = sorted(n for n in counts if n and n > 1)
+            out.append(f"  {sub + '/':<35} {len(counts)} sessions: {sum(n is not None and n < 2 for n in counts)} in time, "
+                       f"{len(late)} late{f' (after {late} calls)' if late else ''}, {counts.count(None)} not seen")
     return "\n".join(out)
 
 

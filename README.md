@@ -31,13 +31,13 @@ Paste this into your coding agent:
 
 ```text
 Install mimi for me by following the "Steps for an agent doing the install" section of
-https://github.com/CandyButcher27/memory-layer/blob/main/docs/INSTALL.md
+https://github.com/CandyButcher27/mimi/blob/main/docs/INSTALL.md
 ```
 
 Or run it yourself (needs Node.js and Python 3.11+):
 
 ```bash
-npx skills add CandyButcher27/memory-layer -g --skill '*'
+npx skills add CandyButcher27/mimi -g --skill '*'
 ```
 
 Manual install, per-agent folders, and slash commands for OpenCode and Gemini CLI:
@@ -49,13 +49,22 @@ Manual install, per-agent folders, and slash commands for OpenCode and Gemini CL
 |---|---|---|
 | `/mimi-start` | Once per project | Creates `mimi/` and loads it from `CLAUDE.md`, `AGENTS.md` or `GEMINI.md`. On an existing project it adopts your old notes, git history and issues, keeping only what passes the one-minute test |
 | `/mimi-close` | End of each work session | Files what the session learned: bugs to `ISSUES.md`, choices to `decisions.md`, external facts to `memory/`, and rewrites `STATE.md` with a handoff for next time |
-| `/mimi-logging` | Any time | Reports what mimi costs and saves in this project |
+| `/mimi-logging` | Any time | Reports what mimi costs in this project, which memory files get read, and whether a sub-project's memory was read in time |
 
 Nothing to run at the start of a session: the memory loads by itself. In Codex, type `$mimi-start`
 instead of `/mimi-start`. In any agent you can also say "run the mimi-start skill".
 
 **The one-minute test:** could someone learn this in under a minute from the code or a command? If yes,
 mimi does not write it down.
+
+**A folder with several projects:** each project keeps its own `mimi/`. The parent's memory lists them, so an
+agent started in the parent folder knows to read a project's memory before working in it.
+
+**A repository that must stay clean:** git ignores `mimi/` by default. `init --local` also moves the one
+import line into a git-ignored `CLAUDE.local.md` (Claude Code only).
+
+**Habits that hold in every project** ("run heavy jobs in CI, never on my laptop") go in one short file,
+`~/.mimi/PROFILE.md`. It is optional: `/mimi-start` offers to create it.
 
 How the folder, index and script work: **[docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)**.
 

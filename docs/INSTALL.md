@@ -20,7 +20,7 @@ Paste this into Claude Code, Codex, OpenCode, Gemini CLI, Cursor, Antigravity or
 
 ```text
 Install mimi for me by following the "Steps for an agent doing the install" section of
-https://github.com/CandyButcher27/memory-layer/blob/main/docs/INSTALL.md
+https://github.com/CandyButcher27/mimi/blob/main/docs/INSTALL.md
 ```
 
 ## One command
@@ -29,13 +29,13 @@ With Node.js, the [`skills`](https://github.com/vercel-labs/skills) CLI installs
 every agent you choose:
 
 ```bash
-npx skills add CandyButcher27/memory-layer -g --skill '*'
+npx skills add CandyButcher27/mimi -g --skill '*'
 ```
 
 It asks which agents to install into. To skip the questions, name the agents:
 
 ```bash
-npx skills add CandyButcher27/memory-layer -g --skill '*' -a claude-code -a codex -a opencode -a gemini-cli -a cursor -a antigravity -y
+npx skills add CandyButcher27/mimi -g --skill '*' -a claude-code -a codex -a opencode -a gemini-cli -a cursor -a antigravity -y
 ```
 
 `-g` installs at user level, for every project. Leave it out to install into the current project only.
@@ -51,8 +51,8 @@ python ~/.claude/skills/mimi/memlayer.py selftest    # prints SELFTEST_OK; use a
 ## By hand
 
 ```bash
-git clone https://github.com/CandyButcher27/memory-layer
-cd memory-layer
+git clone https://github.com/CandyButcher27/mimi
+cd mimi
 D=~/.claude/skills                  # your agent's folder from the table below
 mkdir -p "$D"
 cp -r skills/mimi skills/mimi-start skills/mimi-close skills/mimi-logging "$D"/
@@ -74,7 +74,7 @@ On Windows PowerShell, use `$D = "$HOME\.claude\skills"` and
 | Windsurf | `~/.codeium/windsurf/skills` | `AGENTS.md` |
 
 Copying into both `~/.claude/skills` and `~/.agents/skills` covers Claude Code, Codex, OpenCode and Gemini
-CLI at once. For any other agent, `npx skills add CandyButcher27/memory-layer --list` and its agent list
+CLI at once. For any other agent, `npx skills add CandyButcher27/mimi --list` and its agent list
 show the right folder.
 
 mimi runs on whatever model the agent uses. A model such as DeepSeek or a local model has no skills
@@ -122,10 +122,10 @@ You are installing mimi for the user. Do these steps in order and report the res
 1. Find out which coding agents the user uses. Ask if it is not clear. Include the one you are running in.
 2. Check that Python 3.11+ runs as `python` or `python3`. If neither works, stop and tell the user.
 3. If `npx` is available, run:
-   `npx skills add CandyButcher27/memory-layer -g --skill '*' -a <agent> [-a <agent> ...] -y`
+   `npx skills add CandyButcher27/mimi -g --skill '*' -a <agent> [-a <agent> ...] -y`
    using the agent ids `claude-code`, `codex`, `opencode`, `gemini-cli`, `cursor`, `antigravity`,
    `github-copilot`, `windsurf`. If it fails on symlinks, run it again with `--copy`.
-   Without `npx`, clone `https://github.com/CandyButcher27/memory-layer` to a temporary folder and copy
+   Without `npx`, clone `https://github.com/CandyButcher27/mimi` to a temporary folder and copy
    the four folders `skills/mimi`, `skills/mimi-start`, `skills/mimi-close` and `skills/mimi-logging`
    into each agent's user-level skills folder from the table in [By hand](#by-hand). Keep the four
    folders side by side.

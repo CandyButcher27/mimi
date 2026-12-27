@@ -245,3 +245,35 @@ def test_profile_keeps_the_opencode_fallback(tmp_path, monkeypatch):
     m.save(own, "# Mine\n")
     m.profile()
     assert m.PROFILE_START in m.read(own)
+
+
+def test_sub_project_memory_is_in_time_late_or_not_seen(root, tmp_path_factory):
+    for rel in ("web", "api", "cli"):
+        sub_project(root, rel)
+
+    def use(i, name, **args):
+        return {"type": "assistant", "cwd": str(root), "message": {"id": f"m{i}", "content": [{"type": "tool_use", "id": f"t{i}", "name": name, "input": args}]}}
+
+    def loaded(rel):
+        return {"type": "attachment", "attachment": {"type": "nested_memory", "path": str(root / rel / m.MAP)}}
+
+    log = tmp_path_factory.mktemp("log") / "s.jsonl"
+    log.write_text("\n".join(json.dumps(e) for e in [
+        {"type": "user", "timestamp": "2026-01-01T00:00:00Z", "message": {"content": "go"}},
+        use(1, "Read", file_path=str(root / "web/a.py")),
+        loaded("web"),
+        use(2, "Bash", command="cd web && ls && pytest | tail"),
+        use(3, "Edit", file_path=str(root / "web/a.py")),
+        use(4, "Bash", command="cd api && ls"),
+        use(5, "Bash", command="python api/run.py"),
+        use(6, "Bash", command="cat api/mimi/MIMI.md"),
+        use(7, "Bash", command="cd api; pytest"),
+        use(20, "Bash", command="for d in cli api; do echo $d; done; which cli"),
+        use(8, "Bash", command="cat cli/mimi/MIMI.md"),
+        {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t8", "is_error": True, "content": "no"}]}},
+        use(9, "Bash", command="ls cli/"),
+        use(10, "Bash", command="cd cli && echo x > mimi/STATE.md"),
+        use(11, "Write", file_path=str(root / "cli/b.py")),
+        use(12, "Grep", pattern="x", path=str(root / "cli")),
+    ]), encoding="utf-8")
+    assert m.session(log, root, ["api", "cli", "web"])["subs"] == {"web": 1, "api": 2, "cli": None}

@@ -158,11 +158,14 @@ installs no hooks and logs nothing while you work. Each report is printed and sa
 - **Activity:** sessions, prompts, `/mimi-close` runs, and tokens processed, with cache reads shown
   separately
 - **Before and after:** median input tokens, tool calls and searches per prompt, before and after
-  adoption, and the estimated tokens saved. Adoption is the first commit that added mimi's block, or the
+  adoption. Adoption is the first commit that added mimi's block, or the
   first session that ran `init`. The comparison needs three sessions on each side.
 - **Use:** how many sessions opened a memory file, and how often each file was read, with
   the Read and Grep tools or with shell commands such as `cat` and `grep`. Reads made while closing are left
   out. The count misses some reads, so `no read found` is not a reason to delete a file.
+- **Sub-projects:** for sessions started in a parent folder, whether a sub-project's memory was read in
+  time (before the second tool call there), late or not at all. Sessions with fewer than three calls in
+  the sub-project are left out.
 
 Illustrative output:
 
@@ -181,10 +184,10 @@ Sessions (38 transcripts in ~/.claude/projects/...)
   input tokens        61,204.0  47,930.5
   tool calls               6.5       4.0
   searches                 2.5       1.0
-  estimated input tokens saved: 1,738,828 (median difference x prompts since adoption; ...)
+  different tasks before and after, so a trend, not a saving
 ```
 
-The before-and-after saving compares different tasks, so read it as a trend, not a measurement. The
+The before-and-after table compares different tasks, so read it as a trend, not a measurement. The
 controlled numbers are in [EVALUATION.md](EVALUATION.md).
 
 ## How mimi differs from other memory tools
