@@ -507,9 +507,7 @@ def stats(root: Path) -> str:
         rows = [("input tokens", "input"), ("tool calls", "tools"), ("searches", "searches")]
         out += ["", "  median per prompt     before     after"]
         out += [f"  {label:<18}{per_prompt(before, k):>10,.1f}{per_prompt(after, k):>10,.1f}" for label, k in rows]
-        saved = (per_prompt(before, "input") - per_prompt(after, "input")) * total(after, "prompts")
-        out.append(f"  estimated input tokens saved: {saved:,.0f} (median difference x prompts since adoption;"
-                   " different tasks, so a trend, not a measurement)")
+        out.append("  different tasks before and after, so a trend, not a saving")
     else:
         out.append(f"  before/after comparison needs {MIN_SESSIONS} sessions on each side, have {len(before)} before and {len(after)} after")
     reads = sum((s["reads"] for s in after), Counter())
