@@ -298,3 +298,18 @@ def test_rules_that_name_missing_files_or_scripts_are_flagged(root):
 def test_long_rules_are_flagged_and_the_memory_block_does_not_count(root):
     assert write_rules(root, "rule\n\n" * m.RULES_CAP) == []
     assert "81 lines of rules" in write_rules(root, "rule\n" * (m.RULES_CAP + 1))[0]
+
+
+def test_a_plugin_copy_writes_a_path_that_survives_updates(tmp_path, monkeypatch):
+    home, plugin = tmp_path / "home", tmp_path / "home/.claude/plugins/cache/x/x/1.0.0/skills/mimi"
+    shutil.copytree(m.HERE, plugin)
+    monkeypatch.setattr(m.Path, "home", lambda: home)
+    monkeypatch.setattr(m, "HERE", plugin)
+    monkeypatch.setattr(m, "TEMPLATES", plugin / "templates")
+    project = tmp_path / "project"
+    project.mkdir()
+    m.init(project)
+    assert "$HOME/.mimi/bin/memlayer.py" in m.read(project / m.MAP) and "1.0.0" not in m.read(project / m.MAP)
+    copy = home / ".mimi/bin/memlayer.py"
+    assert subprocess.run([sys.executable, str(copy), "check", str(project)]).returncode in (0, 1)
+    assert m.read(copy) == m.read(plugin / "memlayer.py")
