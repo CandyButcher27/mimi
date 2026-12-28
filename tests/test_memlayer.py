@@ -277,3 +277,24 @@ def test_sub_project_memory_is_in_time_late_or_not_seen(root, tmp_path_factory):
         use(12, "Grep", pattern="x", path=str(root / "cli")),
     ]), encoding="utf-8")
     assert m.session(log, root, ["api", "cli", "web"])["subs"] == {"web": 1, "api": 2, "cli": None}
+
+
+def write_rules(root, rules):
+    m.save(root / "CLAUDE.md", rules + "\n" + m.POINTER)
+    return [p for p in m.check(root) if p.startswith("CLAUDE.md")]
+
+
+def test_rules_that_name_missing_files_or_scripts_are_flagged(root):
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (root / "pkg/eval").mkdir(parents=True)
+    m.save(root / "pkg/eval/run.py", "")
+    m.save(root / "package.json", '{"scripts": {"test": "x"}}')
+    good = "Run `python pkg/eval/run.py --out reports/a.md` and `npm run test`. `eval/run.py` is the entry. See https://x.com/a/b.md, ~/notes/a.md, data/<name>/b.py"
+    assert write_rules(root, good) == []
+    assert write_rules(root, "Use `pkg/gone.py`, then `npm run lint`.") == [
+        "CLAUDE.md: names pkg/gone.py, which does not exist", "CLAUDE.md: names the script `lint`, which no package.json has"]
+
+
+def test_long_rules_are_flagged_and_the_memory_block_does_not_count(root):
+    assert write_rules(root, "rule\n\n" * m.RULES_CAP) == []
+    assert "81 lines of rules" in write_rules(root, "rule\n" * (m.RULES_CAP + 1))[0]

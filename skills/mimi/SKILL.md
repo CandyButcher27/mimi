@@ -52,6 +52,7 @@ is missing.
   - missing or bad `Last verified:` dates
   - incomplete `## ISS-` entries
   - git conflict markers
+  - project rules in an instruction file that are over 80 lines, or that name a file or npm script that does not exist
   
   Memory files may sit in subfolders of `mimi/memory/`, but a flat folder is easier to scan, so `check`
   notes them.
@@ -61,6 +62,9 @@ Pick the mode:
 - No `mimi/MIMI.md` and the repo has little history → **New**
 - No `mimi/MIMI.md`, but the repo has code, commits, or notes → **Adopt**
 - `mimi/MIMI.md` present → **Check**
+
+**The project's own rules** stay in `CLAUDE.md`, above mimi's block. `PROJECT_RULES.md` next to this file says what belongs there and
+what does not. `mimi-start` writes them, and `mimi-close` adds a rule when the user corrects something.
 
 ## Index lines
 

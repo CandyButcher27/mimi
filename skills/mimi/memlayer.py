@@ -44,6 +44,11 @@ CAPS = {MAP: 100, STATE: 60}
 MEMORY_CAP = 150
 AUTOLOAD_CAP = 16_000
 STALE_DAYS = 90
+RULES_CAP = 80
+BLOCK = re.compile(rf"{START}.*?{END}", re.S)
+WRITTEN_FILE = re.compile(r"(?:--?o(?:ut(?:put)?)?[ =]|> ?)\S+")
+NAMED_FILE = re.compile(r"(?<![\w./~$<>*:@\\-])((?:[\w-][\w.-]*/)+[\w.-]+\.(?:py|js|mjs|ts|tsx|jsx|sh|ps1|sql|go|rs|md))(?![\w/*])")
+NPM_SCRIPT = re.compile(r"\b(?:npm|pnpm) run ([\w:-]+)")
 VERIFIED = re.compile(r"Last verified:\s*(\S+)")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 FENCE = re.compile(r"^```.*?^```[^\n]*$", re.S | re.M)
@@ -276,6 +281,32 @@ def index(root: Path) -> bool | None:
     return new != text
 
 
+def project_files(root: Path) -> list[str]:
+    out = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], cwd=root, capture_output=True, text=True, encoding="utf-8")
+    return out.stdout.splitlines() if not out.returncode else []
+
+
+def rule_problems(root: Path, name: str, files: list[str]) -> list[str]:
+    """Rules that cost tokens or point at nothing. The memory block is mimi's own and does not count."""
+    rules = COMMENT.sub("", BLOCK.sub("", read(root / name)))
+    problems = []
+    if (n := sum(bool(line.strip()) for line in rules.splitlines())) > RULES_CAP:
+        problems.append(f"{name}: {n} lines of rules load into every session, cap {RULES_CAP}; see PROJECT_RULES.md in the mimi skill")
+    for path in sorted(set(NAMED_FILE.findall(WRITTEN_FILE.sub("", rules)))):
+        if files and not (root / path).exists() and not any(f == path or f.endswith(f"/{path}") for f in files):
+            problems.append(f"{name}: names {path}, which does not exist")
+    manifests = [f for f in files if f.split("/")[-1] == "package.json"]
+    if manifests:
+        scripts = set()
+        for f in manifests:
+            try:
+                scripts |= set(json.loads(read(root / f)).get("scripts", {}))
+            except (ValueError, AttributeError):
+                return problems
+        problems += [f"{name}: names the script `{s}`, which no package.json has" for s in sorted(set(NPM_SCRIPT.findall(rules)) - scripts)]
+    return problems
+
+
 def check(root: Path) -> list[str]:
     problems = []
     for name, cap in CAPS.items():
@@ -287,9 +318,11 @@ def check(root: Path) -> list[str]:
     problems += [f"{name}: missing, run init" for name in (ISSUES, DECISIONS) if not (root / name).exists()]
     if (root / STATE).exists() and is_empty(read(root / STATE)):
         problems.append(f"{STATE}: empty, so a session starts without the current state")
+    files = project_files(root)
     for name in agent_files(root):
         if not imports_map(read(root / name)):
             problems.append(f"{name}: does not import {MAP}, so memory never loads; run init (init --local keeps the import out of git)")
+        problems += rule_problems(root, name, files)
     if (n := len(read(Path.home() / PROFILE).splitlines())) > PROFILE_CAP:
         problems.append(f"~/{PROFILE}: {n} lines, cap {PROFILE_CAP}")
     if (root / DIR / ".gitignore").exists() and read(root / DIR / ".ignore").strip() != "!*":
