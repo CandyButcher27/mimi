@@ -122,6 +122,7 @@ Other rules the agent follows:
 `skills/mimi/memlayer.py` does the mechanical work, and the skills call it for you:
 
 ```bash
+python memlayer.py plan  [dir]   # one memory, or a shared one plus one per project; writes nothing
 python memlayer.py init  [dir]   # create mimi/ and the instruction-file import; never overwrites
 python memlayer.py init --local  # the same, with the import in a git-ignored CLAUDE.local.md
 python memlayer.py profile       # create ~/.mimi/PROFILE.md and import it into your agents' global files

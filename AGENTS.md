@@ -28,6 +28,10 @@ the current state already loaded. The index lines in `mimi/MIMI.md` say which fi
 appends the `##` headings of each memory file and of `mimi/decisions.md` to its line. That lets a task that names a symptom find the
 right file without searching.
 
+A folder with two to six separate projects gets one memory for each and a short shared one at the top. `memlayer.py plan` decides
+this. `index` writes the shared index and state into each project as `mimi/SHARED.md`, because an import from a parent folder does
+not load in a session started inside the project. With more than six projects, only the ones in use get a memory.
+
 ## Modes
 
 | Mode | When | What it does |
